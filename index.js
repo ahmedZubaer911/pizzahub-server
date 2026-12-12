@@ -1,23 +1,21 @@
+import "dotenv/config";
 
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+import { toNodeHandler } from "better-auth/node";
 
-import { connectDB } from "./config/db.js";
-
-dotenv.config();
+import { connectDB, getMongoClient } from "./config/db.js";
+import { createAuth } from "./middleware/auth.js";
 
 const app = express();
 
-// Middleware
+// CORS
 app.use(
   cors({
     origin: process.env.CLIENT_URL,
     credentials: true,
-  })
+  }),
 );
-
-app.use(express.json());
 
 // Health check
 app.get("/", (req, res) => {
@@ -30,7 +28,15 @@ app.get("/", (req, res) => {
 // Start server
 const startServer = async () => {
   try {
-    await connectDB();
+    const db = await connectDB();
+
+    const auth = createAuth(db, getMongoClient());
+
+    // Better Auth must come before express.json()
+    app.all("/api/auth/*splat", toNodeHandler(auth));
+
+    // JSON middleware for normal API routes
+    app.use(express.json());
 
     const PORT = process.env.PORT || 8000;
 
