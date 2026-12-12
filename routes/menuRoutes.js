@@ -1,5 +1,6 @@
 import express from "express";
 import { getDB } from "../config/db.js";
+import { ObjectId } from "mongodb";
 
 const router = express.Router();
 
@@ -67,6 +68,46 @@ router.get("/", async (req, res) => {
     res.status(500).send({
       success: false,
       message: "Failed to fetch menu items.",
+    });
+  }
+});
+
+// Get a single approved menu item by ID
+router.get("/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid menu item ID.",
+      });
+    }
+
+    const db = getDB();
+
+    const menuItem = await db.collection("menuItems").findOne({
+      _id: new ObjectId(id),
+      status: "approved",
+    });
+
+    if (!menuItem) {
+      return res.status(404).send({
+        success: false,
+        message: "Menu item not found.",
+      });
+    }
+
+    res.status(200).send({
+      success: true,
+      data: menuItem,
+    });
+  } catch (error) {
+    console.error("Get menu item error:", error);
+
+    res.status(500).send({
+      success: false,
+      message: "Failed to fetch menu item.",
     });
   }
 });
