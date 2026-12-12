@@ -6,7 +6,6 @@ export const createAuth = (db, client) => {
   return betterAuth({
     baseURL: process.env.BETTER_AUTH_URL,
     secret: process.env.BETTER_AUTH_SECRET,
-
     database: mongodbAdapter(db, { client }),
 
     trustedOrigins: [process.env.CLIENT_URL],
@@ -19,9 +18,31 @@ export const createAuth = (db, client) => {
       additionalFields: {
         role: {
           type: "string",
-          required: true,
+          required: false,
           defaultValue: "customer",
           input: false,
+        },
+        businessName: {
+          type: "string",
+          required: false,
+        },
+      },
+    },
+
+    // Assign roles on the server
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            const isVendor = Boolean(user.businessName?.trim());
+
+            return {
+              data: {
+                ...user,
+                role: isVendor ? "vendor" : "customer",
+              },
+            };
+          },
         },
       },
     },
