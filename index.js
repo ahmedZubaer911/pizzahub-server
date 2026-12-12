@@ -7,6 +7,8 @@ import { toNodeHandler } from "better-auth/node";
 import { connectDB, getMongoClient } from "./config/db.js";
 import { createAuth } from "./middleware/auth.js";
 
+import menuRoutes from "./routes/menuRoutes.js";
+
 const app = express();
 
 // CORS
@@ -37,6 +39,8 @@ const startServer = async () => {
 
     // JSON middleware for normal API routes
     app.use(express.json());
+
+    app.use("/api/menu", menuRoutes);
 
     const PORT = process.env.PORT || 8000;
 
