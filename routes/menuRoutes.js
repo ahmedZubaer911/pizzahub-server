@@ -173,6 +173,37 @@ router.get("/", async (req, res) => {
   }
 });
 
+// Get the authenticated vendor's own menu items
+router.get(
+  "/my-menu",
+  verifyToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    try {
+      const db = getDB();
+
+      const menuItems = await db
+        .collection("menuItems")
+        .find({ vendorId: req.user.id })
+        .sort({ createdAt: -1 })
+        .toArray();
+
+      res.status(200).send({
+        success: true,
+        count: menuItems.length,
+        data: menuItems,
+      });
+    } catch (error) {
+      console.error("Get vendor menu error:", error);
+
+      res.status(500).send({
+        success: false,
+        message: "Failed to fetch your menu items.",
+      });
+    }
+  },
+);
+
 // Get a single approved menu item by ID
 router.get("/:id", async (req, res) => {
   try {

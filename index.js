@@ -8,6 +8,7 @@ import { connectDB, getMongoClient } from "./config/db.js";
 import { createAuth } from "./middleware/auth.js";
 
 import menuRoutes from "./routes/menuRoutes.js";
+import uploadRoutes from "./routes/uploadRoutes.js";
 
 const app = express();
 
@@ -39,6 +40,8 @@ const startServer = async () => {
 
     // JSON middleware for normal API routes
     app.use(express.json());
+
+    app.use("/api/upload", uploadRoutes);
 
     app.use("/api/menu", menuRoutes);
 
