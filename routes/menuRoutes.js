@@ -35,6 +35,47 @@ router.post("/", verifyToken, authorizeRoles("vendor"), async (req, res) => {
 
     const db = getDB();
 
+    // Get the authenticated vendor's account
+    if (!ObjectId.isValid(req.user.id)) {
+      return res.status(401).send({
+        success: false,
+        message: "Invalid vendor account.",
+      });
+    }
+
+    const vendor = await db.collection("user").findOne({
+      _id: new ObjectId(req.user.id),
+    });
+
+    if (!vendor) {
+      return res.status(404).send({
+        success: false,
+        message: "Vendor account not found.",
+      });
+    }
+
+    // Check whether the vendor has an active Premium subscription
+    const isPremium =
+      vendor.subscriptionPlan === "premium" &&
+      vendor.subscriptionExpiresAt &&
+      new Date(vendor.subscriptionExpiresAt) > new Date();
+
+    // Free vendors can have up to 3 approved or pending items
+    if (!isPremium) {
+      const activeItemCount = await db.collection("menuItems").countDocuments({
+        vendorId: req.user.id,
+        status: { $in: ["approved", "pending"] },
+      });
+
+      if (activeItemCount >= 3) {
+        return res.status(403).send({
+          success: false,
+          message:
+            "Free vendors can have a maximum of 3 menu items. Upgrade to Premium to add more.",
+        });
+      }
+    }
+
     const newMenuItem = {
       vendorId: req.user.id,
       itemName: itemName.trim(),

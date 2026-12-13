@@ -26,6 +26,17 @@ export const createAuth = (db, client) => {
           type: "string",
           required: false,
         },
+        subscriptionPlan: {
+          type: "string",
+          required: false,
+          defaultValue: "free",
+          input: false,
+        },
+        subscriptionExpiresAt: {
+          type: "date",
+          required: false,
+          input: false,
+        },
       },
     },
 
