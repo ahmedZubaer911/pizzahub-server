@@ -10,6 +10,8 @@ import { createAuth } from "./middleware/auth.js";
 import menuRoutes from "./routes/menuRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
+import subscriptionRoutes from "./routes/subscriptionRoutes.js";
+import { stripeWebhook } from "./routes/stripeWebhook.js";
 
 const app = express();
 
@@ -39,12 +41,20 @@ const startServer = async () => {
     // Better Auth must come before express.json()
     app.all("/api/auth/*splat", toNodeHandler(auth));
 
+    // Stripe webhook must receive the raw request body
+    app.post(
+      "/api/subscriptions/webhook",
+      express.raw({ type: "application/json" }),
+      stripeWebhook,
+    );
+
     // JSON middleware for normal API routes
     app.use(express.json());
 
     app.use("/api/menu", menuRoutes);
     app.use("/api/upload", uploadRoutes);
     app.use("/api/orders", orderRoutes);
+    app.use("/api/subscriptions", subscriptionRoutes);
 
     const PORT = process.env.PORT || 8000;
 
