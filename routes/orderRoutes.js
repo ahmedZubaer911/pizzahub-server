@@ -126,4 +126,313 @@ router.post("/", verifyToken, authorizeRoles("customer"), async (req, res) => {
   }
 });
 
+// Get all orders for the logged-in customer
+router.get(
+  "/my-orders",
+  verifyToken,
+  authorizeRoles("customer"),
+  async (req, res) => {
+    try {
+      const db = getDB();
+
+      const orders = await db
+        .collection("orders")
+        .find({ customerId: req.user.id })
+        .sort({ createdAt: -1 })
+        .toArray();
+
+      res.status(200).send({
+        success: true,
+        data: orders,
+      });
+    } catch (error) {
+      console.error("Get customer orders error:", error);
+
+      res.status(500).send({
+        success: false,
+        message: "Failed to fetch your orders.",
+      });
+    }
+  },
+);
+
+// Get all orders received by the logged-in vendor
+router.get(
+  "/vendor-orders",
+  verifyToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    try {
+      const db = getDB();
+
+      const orders = await db
+        .collection("orders")
+        .find({ vendorId: req.user.id })
+        .sort({ createdAt: -1 })
+        .toArray();
+
+      res.status(200).send({
+        success: true,
+        data: orders,
+      });
+    } catch (error) {
+      console.error("Get vendor orders error:", error);
+
+      res.status(500).send({
+        success: false,
+        message: "Failed to fetch vendor orders.",
+      });
+    }
+  },
+);
+
+// Get a single order received by the logged-in vendor
+router.get(
+  "/vendor-orders/:id",
+  verifyToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      if (!ObjectId.isValid(id)) {
+        return res.status(400).send({
+          success: false,
+          message: "Invalid order ID.",
+        });
+      }
+
+      const db = getDB();
+
+      const order = await db.collection("orders").findOne({
+        _id: new ObjectId(id),
+        vendorId: req.user.id,
+      });
+
+      if (!order) {
+        return res.status(404).send({
+          success: false,
+          message: "Order not found.",
+        });
+      }
+
+      res.status(200).send({
+        success: true,
+        data: order,
+      });
+    } catch (error) {
+      console.error("Get vendor order details error:", error);
+
+      res.status(500).send({
+        success: false,
+        message: "Failed to fetch order details.",
+      });
+    }
+  },
+);
+
+// Update the status of an order received by the vendor
+router.patch("/vendor-orders/:id/status", verifyToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { status } = req.body;
+
+      if (!ObjectId.isValid(id)) {
+        return res.status(400).send({
+          success: false,
+          message: "Invalid order ID.",
+        });
+      }
+
+      const allowedTransitions = {
+        pending: "confirmed",
+        confirmed: "preparing",
+        preparing: "out_for_delivery",
+        out_for_delivery: "delivered",
+      };
+
+      const db = getDB();
+      const ordersCollection = db.collection("orders");
+
+      const order = await ordersCollection.findOne({
+        _id: new ObjectId(id),
+        vendorId: req.user.id,
+      });
+
+      if (!order) {
+        return res.status(404).send({
+          success: false,
+          message: "Order not found.",
+        });
+      }
+
+      if (allowedTransitions[order.status] !== status) {
+        return res.status(400).send({
+          success: false,
+          message: "Invalid order status transition.",
+        });
+      }
+
+      const result = await ordersCollection.updateOne(
+        {
+          _id: new ObjectId(id),
+          vendorId: req.user.id,
+          status: order.status,
+        },
+        {
+          $set: {
+            status,
+            updatedAt: new Date(),
+          },
+        },
+      );
+
+      if (result.modifiedCount === 0) {
+        return res.status(409).send({
+          success: false,
+          message: "Order status has changed. Please refresh and try again.",
+        });
+      }
+
+      const updatedOrder = await ordersCollection.findOne({
+        _id: new ObjectId(id),
+        vendorId: req.user.id,
+      });
+
+      res.status(200).send({
+        success: true,
+        message: "Order status updated successfully.",
+        data: updatedOrder,
+      });
+    } catch (error) {
+      console.error("Update vendor order status error:", error);
+
+      res.status(500).send({
+        success: false,
+        message: "Failed to update order status.",
+      });
+    }
+  },
+);
+
+// Get a single order by ID
+router.get(
+  "/:id",
+  verifyToken,
+  authorizeRoles("customer"),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      if (!ObjectId.isValid(id)) {
+        return res.status(400).send({
+          success: false,
+          message: "Invalid order ID.",
+        });
+      }
+
+      const db = getDB();
+
+      const order = await db.collection("orders").findOne({
+        _id: new ObjectId(id),
+        customerId: req.user.id,
+      });
+
+      if (!order) {
+        return res.status(404).send({
+          success: false,
+          message: "Order not found.",
+        });
+      }
+
+      res.status(200).send({
+        success: true,
+        data: order,
+      });
+    } catch (error) {
+      console.error("Get order details error:", error);
+
+      res.status(500).send({
+        success: false,
+        message: "Failed to fetch order details.",
+      });
+    }
+  },
+);
+// Cancel a pending customer order
+router.patch(
+  "/:id/cancel",
+  verifyToken,
+  authorizeRoles("customer"),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      if (!ObjectId.isValid(id)) {
+        return res.status(400).send({
+          success: false,
+          message: "Invalid order ID.",
+        });
+      }
+
+      const db = getDB();
+
+      const ordersCollection = db.collection("orders");
+
+      const order = await ordersCollection.findOne({
+        _id: new ObjectId(id),
+        customerId: req.user.id,
+      });
+
+      if (!order) {
+        return res.status(404).send({
+          success: false,
+          message: "Order not found.",
+        });
+      }
+
+      if (order.status !== "pending") {
+        return res.status(400).send({
+          success: false,
+          message: "Only pending orders can be cancelled.",
+        });
+      }
+
+      await ordersCollection.updateOne(
+        {
+          _id: new ObjectId(id),
+          customerId: req.user.id,
+          status: "pending",
+        },
+        {
+          $set: {
+            status: "cancelled",
+            updatedAt: new Date(),
+          },
+        },
+      );
+
+      const updatedOrder = await ordersCollection.findOne({
+        _id: new ObjectId(id),
+        customerId: req.user.id,
+      });
+
+      res.status(200).send({
+        success: true,
+        message: "Your order has been cancelled successfully.",
+        data: updatedOrder,
+      });
+    } catch (error) {
+      console.error("Cancel order error:", error);
+
+      res.status(500).send({
+        success: false,
+        message: "Failed to cancel your order.",
+      });
+    }
+  },
+);
+
 export default router;
