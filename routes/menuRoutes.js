@@ -244,4 +244,130 @@ router.get("/:id", async (req, res) => {
   }
 });
 
+// Update a vendor's own menu item
+router.put("/:id", verifyToken, authorizeRoles("vendor"), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { itemName, category, description, price, location, images } =
+      req.body;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid menu item ID.",
+      });
+    }
+
+    // Validate updated details
+    if (
+      !itemName?.trim() ||
+      !category?.trim() ||
+      !description?.trim() ||
+      !location?.trim() ||
+      !Array.isArray(images) ||
+      images.length === 0 ||
+      !images.every((image) => typeof image === "string" && image.trim()) ||
+      !Number.isFinite(Number(price)) ||
+      Number(price) <= 0
+    ) {
+      return res.status(400).send({
+        success: false,
+        message: "Please provide all required menu item details.",
+      });
+    }
+
+    const db = getDB();
+
+    // Only update an item owned by the logged-in vendor
+    const result = await db.collection("menuItems").updateOne(
+      {
+        _id: new ObjectId(id),
+        vendorId: req.user.id,
+      },
+      {
+        $set: {
+          itemName: itemName.trim(),
+          category: category.trim(),
+          description: description.trim(),
+          price: Number(price),
+          location: location.trim(),
+          images: images.map((image) => image.trim()),
+          status: "pending",
+          updatedAt: new Date(),
+        },
+      },
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({
+        success: false,
+        message: "Menu item not found or you don't own this item.",
+      });
+    }
+
+    const updatedItem = await db.collection("menuItems").findOne({
+      _id: new ObjectId(id),
+      vendorId: req.user.id,
+    });
+
+    res.status(200).send({
+      success: true,
+      message: "Menu item updated and submitted for admin approval.",
+      data: updatedItem,
+    });
+  } catch (error) {
+    console.error("Update menu item error:", error);
+
+    res.status(500).send({
+      success: false,
+      message: "Failed to update menu item.",
+    });
+  }
+});
+
+// Delete a vendor's own menu item
+router.delete(
+  "/:id",
+  verifyToken,
+  authorizeRoles("vendor"),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      if (!ObjectId.isValid(id)) {
+        return res.status(400).send({
+          success: false,
+          message: "Invalid menu item ID.",
+        });
+      }
+
+      const db = getDB();
+
+      const result = await db.collection("menuItems").deleteOne({
+        _id: new ObjectId(id),
+        vendorId: req.user.id,
+      });
+
+      if (result.deletedCount === 0) {
+        return res.status(404).send({
+          success: false,
+          message: "Menu item not found or you don't own this item.",
+        });
+      }
+
+      res.status(200).send({
+        success: true,
+        message: "Menu item deleted successfully.",
+      });
+    } catch (error) {
+      console.error("Delete menu item error:", error);
+
+      res.status(500).send({
+        success: false,
+        message: "Failed to delete menu item.",
+      });
+    }
+  },
+);
+
 export default router;
