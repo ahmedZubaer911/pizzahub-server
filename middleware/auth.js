@@ -50,6 +50,8 @@ export const createAuth = (db, client) => {
     plugins: [
       jwt({
         jwt: {
+          expirationTime: "3d",
+
           definePayload: ({ user }) => ({
             id: user.id,
             email: user.email,

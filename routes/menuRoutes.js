@@ -1,11 +1,71 @@
 import express from "express";
 import { getDB } from "../config/db.js";
 import { ObjectId } from "mongodb";
+import { verifyToken } from "../middleware/verifyToken.js";
+import { authorizeRoles } from "../middleware/authorize.js";
 
 const router = express.Router();
 
 // Escape special regex characters in search input
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Add a new menu item (Vendor only)
+router.post("/", verifyToken, authorizeRoles("vendor"), async (req, res) => {
+  try {
+    const { itemName, category, description, price, location, images } =
+      req.body;
+
+    // Validate required fields
+    if (
+      !itemName?.trim() ||
+      !category?.trim() ||
+      !description?.trim() ||
+      !location?.trim() ||
+      !Array.isArray(images) ||
+      images.length === 0 ||
+      !images.every((image) => typeof image === "string" && image.trim()) ||
+      !Number.isFinite(Number(price)) ||
+      Number(price) <= 0
+    ) {
+      return res.status(400).send({
+        success: false,
+        message: "Please provide all required menu item details.",
+      });
+    }
+
+    const db = getDB();
+
+    const newMenuItem = {
+      vendorId: req.user.id,
+      itemName: itemName.trim(),
+      category: category.trim(),
+      description: description.trim(),
+      price: Number(price),
+      location: location.trim(),
+      images: images.map((image) => image.trim()),
+      status: "pending",
+      createdAt: new Date(),
+    };
+
+    const result = await db.collection("menuItems").insertOne(newMenuItem);
+
+    res.status(201).send({
+      success: true,
+      message: "Menu item submitted for admin approval.",
+      data: {
+        _id: result.insertedId,
+        ...newMenuItem,
+      },
+    });
+  } catch (error) {
+    console.error("Add menu item error:", error);
+
+    res.status(500).send({
+      success: false,
+      message: "Failed to add menu item.",
+    });
+  }
+});
 
 // Get approved menu items with search, filters, and sorting
 router.get("/", async (req, res) => {
