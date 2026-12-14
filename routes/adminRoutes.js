@@ -193,6 +193,209 @@ router.get("/transactions", async (req, res) => {
   }
 });
 
+// Get all platform orders (Admin)
+router.get("/orders", async (req, res) => {
+  try {
+    const db = getDB();
+    const ordersCollection = db.collection("orders");
+    const usersCollection = db.collection("user");
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(
+      50,
+      Math.max(1, parseInt(req.query.limit, 10) || 10),
+    );
+    const skip = (page - 1) * limit;
+
+    const { search, status, vendorId } = req.query;
+
+    const filter = {};
+
+    // Filter by order status
+    const allowedStatuses = [
+      "pending",
+      "confirmed",
+      "preparing",
+      "out_for_delivery",
+      "delivered",
+      "cancelled",
+    ];
+
+    if (status) {
+      if (!allowedStatuses.includes(status)) {
+        return res.status(400).send({
+          success: false,
+          message: "Invalid order status.",
+        });
+      }
+
+      filter.status = status;
+    }
+
+    // Filter by vendor
+    if (vendorId) {
+      filter.vendorId = vendorId;
+    }
+
+    // Search by order ID, customer, or vendor
+    if (search && search.trim()) {
+      const term = search.trim();
+      const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(escapedTerm, "i");
+
+      const matchingUsers = await usersCollection
+        .find(
+          {
+            $or: [{ name: regex }, { email: regex }, { businessName: regex }],
+          },
+          { projection: { _id: 1 } },
+        )
+        .toArray();
+
+      const matchingUserIds = matchingUsers.map((user) => user._id.toString());
+
+      const searchConditions = [{ customerId: regex }, { vendorId: regex }];
+
+      if (ObjectId.isValid(term)) {
+        searchConditions.push({ _id: new ObjectId(term) });
+      }
+
+      if (matchingUserIds.length) {
+        searchConditions.push(
+          { customerId: { $in: matchingUserIds } },
+          { vendorId: { $in: matchingUserIds } },
+        );
+      }
+
+      filter.$or = searchConditions;
+    }
+
+    const [orders, totalOrders] = await Promise.all([
+      ordersCollection
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .toArray(),
+
+      ordersCollection.countDocuments(filter),
+    ]);
+
+    // Attach customer and vendor information
+    const userIds = [
+      ...new Set(orders.flatMap((order) => [order.customerId, order.vendorId])),
+    ];
+
+    const validUserIds = userIds
+      .filter((id) => ObjectId.isValid(id))
+      .map((id) => new ObjectId(id));
+
+    const users = validUserIds.length
+      ? await usersCollection
+          .find(
+            { _id: { $in: validUserIds } },
+            {
+              projection: {
+                name: 1,
+                email: 1,
+                businessName: 1,
+              },
+            },
+          )
+          .toArray()
+      : [];
+
+    const userMap = new Map(users.map((user) => [user._id.toString(), user]));
+
+    const formattedOrders = orders.map((order) => ({
+      ...order,
+      customer: userMap.get(order.customerId) || null,
+      vendor: userMap.get(order.vendorId) || null,
+    }));
+
+    res.status(200).send({
+      success: true,
+      data: formattedOrders,
+      pagination: {
+        currentPage: page,
+        totalPages: Math.ceil(totalOrders / limit),
+        totalOrders,
+        limit,
+      },
+    });
+  } catch (error) {
+    console.error("Admin fetch orders error:", error);
+
+    res.status(500).send({
+      success: false,
+      message: "Failed to fetch platform orders.",
+    });
+  }
+});
+
+// Get individual order details (Admin)
+router.get("/orders/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid order ID.",
+      });
+    }
+
+    const db = getDB();
+
+    const order = await db.collection("orders").findOne({
+      _id: new ObjectId(id),
+    });
+
+    if (!order) {
+      return res.status(404).send({
+        success: false,
+        message: "Order not found.",
+      });
+    }
+
+    const userIds = [order.customerId, order.vendorId]
+      .filter((id) => ObjectId.isValid(id))
+      .map((id) => new ObjectId(id));
+
+    const users = await db
+      .collection("user")
+      .find(
+        { _id: { $in: userIds } },
+        {
+          projection: {
+            name: 1,
+            email: 1,
+            businessName: 1,
+          },
+        },
+      )
+      .toArray();
+
+    const userMap = new Map(users.map((user) => [user._id.toString(), user]));
+
+    res.status(200).send({
+      success: true,
+      data: {
+        ...order,
+        customer: userMap.get(order.customerId) || null,
+        vendor: userMap.get(order.vendorId) || null,
+      },
+    });
+  } catch (error) {
+    console.error("Admin order details error:", error);
+
+    res.status(500).send({
+      success: false,
+      message: "Failed to fetch order details.",
+    });
+  }
+});
+
 // Get admin dashboard analytics
 router.get("/analytics", async (req, res) => {
   try {

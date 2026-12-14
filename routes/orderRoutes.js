@@ -127,8 +127,7 @@ router.post("/", verifyToken, authorizeRoles("customer"), async (req, res) => {
 });
 
 // Get all orders for the logged-in customer
-router.get(
-  "/my-orders",
+router.get("/my-orders",
   verifyToken,
   authorizeRoles("customer"),
   async (req, res) => {
@@ -157,8 +156,7 @@ router.get(
 );
 
 // Get all orders received by the logged-in vendor
-router.get(
-  "/vendor-orders",
+router.get("/vendor-orders",
   verifyToken,
   authorizeRoles("vendor"),
   async (req, res) => {
@@ -187,8 +185,7 @@ router.get(
 );
 
 // Get a single order received by the logged-in vendor
-router.get(
-  "/vendor-orders/:id",
+router.get("/vendor-orders/:id",
   verifyToken,
   authorizeRoles("vendor"),
   async (req, res) => {
@@ -318,8 +315,7 @@ router.patch("/vendor-orders/:id/status", verifyToken,
 );
 
 // Get a single order by ID
-router.get(
-  "/:id",
+router.get("/:id",
   verifyToken,
   authorizeRoles("customer"),
   async (req, res) => {
@@ -362,8 +358,7 @@ router.get(
   },
 );
 // Cancel a pending customer order
-router.patch(
-  "/:id/cancel",
+router.patch("/:id/cancel",
   verifyToken,
   authorizeRoles("customer"),
   async (req, res) => {
