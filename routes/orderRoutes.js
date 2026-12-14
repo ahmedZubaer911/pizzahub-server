@@ -9,18 +9,27 @@ const router = express.Router();
 // Create a new customer order
 router.post("/", verifyToken, authorizeRoles("customer"), async (req, res) => {
   try {
-    const { items, deliveryAddress } = req.body;
+    const { items, deliveryDate, deliveryAddress, message = "" } = req.body;
 
-    // Validate request
-    if (
-      !Array.isArray(items) ||
-      items.length === 0 ||
-      typeof deliveryAddress !== "string" ||
-      !deliveryAddress.trim()
-    ) {
+    if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).send({
         success: false,
-        message: "Please provide order items and a delivery address.",
+        message: "Please add at least one menu item.",
+      });
+    }
+
+    // Validate request
+    const validDate =
+      typeof deliveryDate === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(deliveryDate) &&
+      !Number.isNaN(Date.parse(`${deliveryDate}T00:00:00.000Z`)) &&
+      new Date(`${deliveryDate}T00:00:00.000Z`).toISOString().slice(0, 10) ===
+        deliveryDate;
+
+    if (!validDate || typeof message !== "string" || message.length > 1000) {
+      return res.status(400).send({
+        success: false,
+        message: "Please provide a valid delivery date and message.",
       });
     }
 
@@ -77,6 +86,40 @@ router.post("/", verifyToken, authorizeRoles("customer"), async (req, res) => {
       });
     }
 
+    // Customers cannot order from their own restaurant
+    if (vendorIds[0] === req.user.id) {
+      return res.status(403).send({
+        success: false,
+        message: "You cannot order from your own restaurant.",
+      });
+    }
+
+    // Prevent duplicate active orders for the same items and delivery date
+    const existingOrder = await db.collection("orders").findOne({
+      customerId: req.user.id,
+      deliveryDate,
+      status: {
+        $in: [
+          "pending",
+          "confirmed",
+          "accepted",
+          "preparing",
+          "out_for_delivery",
+        ],
+      },
+      "items.menuItemId": {
+        $in: menuItemIds,
+      },
+    });
+
+    if (existingOrder) {
+      return res.status(409).send({
+        success: false,
+        message:
+          "You already have an active order for an item on this delivery date.",
+      });
+    }
+
     // Create an order snapshot using trusted database values
     const orderItems = menuItems.map((menuItem) => {
       const quantity = quantityMap.get(menuItem._id.toString());
@@ -95,6 +138,17 @@ router.post("/", verifyToken, authorizeRoles("customer"), async (req, res) => {
       0,
     );
 
+    if (
+      typeof deliveryAddress !== "string" ||
+      !deliveryAddress.trim() ||
+      deliveryAddress.trim().length > 500
+    ) {
+      return res.status(400).send({
+        success: false,
+        message: "Please provide a valid delivery address.",
+      });
+    }
+
     const newOrder = {
       customerId: req.user.id,
       vendorId: vendorIds[0],
@@ -104,6 +158,8 @@ router.post("/", verifyToken, authorizeRoles("customer"), async (req, res) => {
       status: "pending",
       createdAt: new Date(),
       updatedAt: new Date(),
+      deliveryDate,
+      message: message.trim(),
     };
 
     const result = await db.collection("orders").insertOne(newOrder);
@@ -127,7 +183,8 @@ router.post("/", verifyToken, authorizeRoles("customer"), async (req, res) => {
 });
 
 // Get all orders for the logged-in customer
-router.get("/my-orders",
+router.get(
+  "/my-orders",
   verifyToken,
   authorizeRoles("customer"),
   async (req, res) => {
@@ -156,7 +213,8 @@ router.get("/my-orders",
 );
 
 // Get all orders received by the logged-in vendor
-router.get("/vendor-orders",
+router.get(
+  "/vendor-orders",
   verifyToken,
   authorizeRoles("vendor"),
   async (req, res) => {
@@ -185,7 +243,8 @@ router.get("/vendor-orders",
 );
 
 // Get a single order received by the logged-in vendor
-router.get("/vendor-orders/:id",
+router.get(
+  "/vendor-orders/:id",
   verifyToken,
   authorizeRoles("vendor"),
   async (req, res) => {
@@ -229,7 +288,9 @@ router.get("/vendor-orders/:id",
 );
 
 // Update the status of an order received by the vendor
-router.patch("/vendor-orders/:id/status", verifyToken,
+router.patch(
+  "/vendor-orders/:id/status",
+  verifyToken,
   authorizeRoles("vendor"),
   async (req, res) => {
     try {
@@ -244,10 +305,10 @@ router.patch("/vendor-orders/:id/status", verifyToken,
       }
 
       const allowedTransitions = {
-        pending: "confirmed",
-        confirmed: "preparing",
-        preparing: "out_for_delivery",
-        out_for_delivery: "delivered",
+        pending: ["confirmed", "rejected"],
+        confirmed: ["preparing"],
+        preparing: ["out_for_delivery"],
+        out_for_delivery: ["delivered"],
       };
 
       const db = getDB();
@@ -265,7 +326,7 @@ router.patch("/vendor-orders/:id/status", verifyToken,
         });
       }
 
-      if (allowedTransitions[order.status] !== status) {
+      if (!allowedTransitions[order.status]?.includes(status)) {
         return res.status(400).send({
           success: false,
           message: "Invalid order status transition.",
@@ -315,7 +376,8 @@ router.patch("/vendor-orders/:id/status", verifyToken,
 );
 
 // Get a single order by ID
-router.get("/:id",
+router.get(
+  "/:id",
   verifyToken,
   authorizeRoles("customer"),
   async (req, res) => {
@@ -358,7 +420,8 @@ router.get("/:id",
   },
 );
 // Cancel a pending customer order
-router.patch("/:id/cancel",
+router.patch(
+  "/:id/cancel",
   verifyToken,
   authorizeRoles("customer"),
   async (req, res) => {
