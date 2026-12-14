@@ -193,4 +193,121 @@ router.get("/transactions", async (req, res) => {
   }
 });
 
+// Get admin dashboard analytics
+router.get("/analytics", async (req, res) => {
+  try {
+    const db = getDB();
+
+    const users = db.collection("user");
+    const menuItems = db.collection("menuItems");
+    const orders = db.collection("orders");
+    const transactions = db.collection("transactions");
+
+    const [
+      totalUsers,
+      totalVendors,
+      totalCustomers,
+      totalAdmins,
+      totalMenuItems,
+      approvedMenuItems,
+      pendingMenuItems,
+      totalOrders,
+      orderStatuses,
+      revenueResult,
+      recentTransactions,
+    ] = await Promise.all([
+      users.countDocuments(),
+      users.countDocuments({ role: "vendor" }),
+      users.countDocuments({ role: "customer" }),
+      users.countDocuments({ role: "admin" }),
+
+      menuItems.countDocuments(),
+      menuItems.countDocuments({ status: "approved" }),
+      menuItems.countDocuments({ status: "pending" }),
+
+      orders.countDocuments(),
+      orders
+        .aggregate([
+          {
+            $group: {
+              _id: "$status",
+              count: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray(),
+
+      transactions
+        .aggregate([
+          { $match: { status: "paid" } },
+          {
+            $group: {
+              _id: null,
+              totalRevenue: { $sum: "$amountCents" },
+            },
+          },
+        ])
+        .toArray(),
+
+      transactions
+        .find(
+          {},
+          {
+            projection: {
+              vendorName: 1,
+              vendorEmail: 1,
+              amountCents: 1,
+              currency: 1,
+              status: 1,
+              createdAt: 1,
+              paymentType: 1,
+            },
+          },
+        )
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .toArray(),
+    ]);
+
+    const ordersByStatus = {};
+
+    orderStatuses.forEach((item) => {
+      ordersByStatus[item._id] = item.count;
+    });
+
+    res.send({
+      success: true,
+      data: {
+        users: {
+          total: totalUsers,
+          vendors: totalVendors,
+          customers: totalCustomers,
+          admins: totalAdmins,
+        },
+        menu: {
+          total: totalMenuItems,
+          approved: approvedMenuItems,
+          pending: pendingMenuItems,
+        },
+        orders: {
+          total: totalOrders,
+          byStatus: ordersByStatus,
+        },
+        revenue: {
+          totalCents: revenueResult[0]?.totalRevenue || 0,
+          currency: "USD",
+        },
+        recentTransactions,
+      },
+    });
+  } catch (error) {
+    console.error("Admin analytics error:", error);
+
+    res.status(500).send({
+      success: false,
+      message: "Could not fetch dashboard analytics.",
+    });
+  }
+});
+
 export default router;
