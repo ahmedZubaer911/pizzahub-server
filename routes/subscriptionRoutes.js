@@ -7,8 +7,7 @@ import { authorizeRoles } from "../middleware/authorize.js";
 
 const router = express.Router();
 
-router.get(
-  "/status",
+router.get("/status",
   verifyToken,
   authorizeRoles("vendor"),
   async (req, res) => {
@@ -24,12 +23,6 @@ router.get(
           },
         },
       );
-
-      console.log("Vendor subscription data:", {
-        id: vendor?._id,
-        plan: vendor?.subscriptionPlan,
-        expiresAt: vendor?.subscriptionExpiresAt,
-      });
 
       if (!vendor) {
         return res.status(404).send({
@@ -66,8 +59,7 @@ router.get(
 );
 
 // Create Premium subscription checkout
-router.post(
-  "/checkout",
+router.post("/checkout",
   verifyToken,
   authorizeRoles("vendor"),
   async (req, res) => {

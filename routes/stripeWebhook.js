@@ -32,6 +32,54 @@ const updatePremium = async (subscription, userId) => {
   );
 };
 
+// Save successful subscription payment
+const saveTransaction = async (invoice, subscription, userId) => {
+  if (!userId || !ObjectId.isValid(userId)) {
+    throw new Error("Invalid vendor ID for transaction.");
+  }
+
+  const db = getDB();
+
+  const vendor = await db
+    .collection("user")
+    .findOne(
+      { _id: new ObjectId(userId) },
+      { projection: { name: 1, email: 1 } },
+    );
+
+  if (!vendor) {
+    throw new Error("Vendor not found for transaction.");
+  }
+
+  const paymentIntent =
+    invoice.payment_intent ||
+    invoice.payments?.data?.[0]?.payment?.payment_intent;
+
+  await db.collection("transactions").updateOne(
+    { stripeInvoiceId: invoice.id },
+    {
+      $setOnInsert: {
+        vendorId: userId,
+        vendorName: vendor.name,
+        vendorEmail: vendor.email,
+        amountCents: invoice.amount_paid,
+        currency: invoice.currency,
+        status: "paid",
+        paymentType: "subscription",
+        description: "PizzaHub Premium subscription",
+        stripeInvoiceId: invoice.id,
+        stripePaymentIntentId:
+          typeof paymentIntent === "string"
+            ? paymentIntent
+            : paymentIntent?.id || null,
+        stripeSubscriptionId: subscription.id,
+        createdAt: new Date(invoice.created * 1000),
+      },
+    },
+    { upsert: true },
+  );
+};
+
 export const stripeWebhook = async (req, res) => {
   let event;
 
@@ -81,7 +129,10 @@ export const stripeWebhook = async (req, res) => {
               : subscriptionId.id,
           );
 
-          await updatePremium(subscription, subscription.metadata?.userId);
+          const userId = subscription.metadata?.userId;
+
+          await updatePremium(subscription, userId);
+          await saveTransaction(invoice, subscription, userId);
         }
 
         break;
@@ -117,7 +168,6 @@ export const stripeWebhook = async (req, res) => {
   } catch (error) {
     console.error("Stripe webhook processing error:", error);
 
-    // Stripe can retry when processing fails.
     return res.status(500).send({
       success: false,
       message: "Webhook processing failed.",

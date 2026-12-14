@@ -12,6 +12,7 @@ import uploadRoutes from "./routes/uploadRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
 import subscriptionRoutes from "./routes/subscriptionRoutes.js";
 import { stripeWebhook } from "./routes/stripeWebhook.js";
+import adminRoutes from "./routes/adminRoutes.js";
 
 const app = express();
 
@@ -55,6 +56,7 @@ const startServer = async () => {
     app.use("/api/upload", uploadRoutes);
     app.use("/api/orders", orderRoutes);
     app.use("/api/subscriptions", subscriptionRoutes);
+    app.use("/api/admin", adminRoutes);
 
     const PORT = process.env.PORT || 8000;
 
