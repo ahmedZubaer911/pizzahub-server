@@ -7,7 +7,8 @@ import { authorizeRoles } from "../middleware/authorize.js";
 
 const router = express.Router();
 
-router.get("/status",
+router.get(
+  "/status",
   verifyToken,
   authorizeRoles("vendor"),
   async (req, res) => {
@@ -59,7 +60,8 @@ router.get("/status",
 );
 
 // Create Premium subscription checkout
-router.post("/checkout",
+router.post(
+  "/checkout",
   verifyToken,
   authorizeRoles("vendor"),
   async (req, res) => {
@@ -134,7 +136,12 @@ router.post("/checkout",
         url: session.url,
       });
     } catch (error) {
-      console.error("Subscription checkout error:", error);
+      console.error("Subscription checkout error:", {
+        message: error.message,
+        type: error.type,
+        code: error.code,
+        statusCode: error.statusCode,
+      });
 
       res.status(500).send({
         success: false,
