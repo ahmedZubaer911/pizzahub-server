@@ -12,6 +12,7 @@ export const createAuth = (db, client) => {
 
     emailAndPassword: {
       enabled: true,
+      autoSignIn: false,
     },
 
     socialProviders: {
