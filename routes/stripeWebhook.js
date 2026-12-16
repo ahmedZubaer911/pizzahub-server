@@ -27,6 +27,7 @@ const updatePremium = async (subscription, userId) => {
             ? subscription.customer
             : subscription.customer.id,
         stripeSubscriptionId: subscription.id,
+        cancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end),
       },
     },
   );
@@ -138,6 +139,37 @@ export const stripeWebhook = async (req, res) => {
         break;
       }
 
+      case "customer.subscription.updated": {
+        const subscription = event.data.object;
+        const userId = subscription.metadata?.userId;
+
+        if (userId && ObjectId.isValid(userId)) {
+          const db = getDB();
+
+          const expiresAt =
+            subscription.current_period_end ||
+            subscription.items?.data?.[0]?.current_period_end;
+
+          await db.collection("user").updateOne(
+            { _id: new ObjectId(userId) },
+            {
+              $set: {
+                cancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end),
+                ...(expiresAt
+                  ? { subscriptionExpiresAt: new Date(expiresAt * 1000) }
+                  : {}),
+              },
+            },
+          );
+
+          if (["active", "trialing"].includes(subscription.status)) {
+            await updatePremium(subscription, userId);
+          }
+        }
+
+        break;
+      }
+
       case "customer.subscription.deleted": {
         const subscription = event.data.object;
         const userId = subscription.metadata?.userId;
@@ -152,6 +184,7 @@ export const stripeWebhook = async (req, res) => {
                 subscriptionPlan: "free",
                 subscriptionExpiresAt: null,
                 stripeSubscriptionId: null,
+                cancelAtPeriodEnd: false,
               },
             },
           );
